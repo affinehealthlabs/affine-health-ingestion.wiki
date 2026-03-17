@@ -9,6 +9,9 @@
     - [Master Configuration Block](#master-configuration-block)
     - [Variable Reference](#variable-reference)
 - [Step 0: Database Setup (DDL Creation)](#step-0-database-setup-ddl-creation)
+    - [Create Schemas](#create-schemas)
+    - [Setup External Stage](#setup-external-stage)
+    - [Validation After DDL Creation](#validation-after-ddl-creation)
 - [Step 1: Data Ingestion & Quality Assurance](#step-1-data-ingestion--quality-assurance)
     - [1.1 Ingestion Prerequisites](#11-ingestion-prerequisites)
     - [Phase A: Data Ingestion](#phase-a-data-ingestion)
@@ -70,39 +73,39 @@ Schemas are dynamically named based on your SOLUTION variable:
 
 ```sql
 -- =================================================================
--- MASTER CONFIGURATION - SET THESE VALUES FOR YOUR ENVIRONMENT
+-- master configuration - set these values for your environment
 -- =================================================================
--- Run this block at the start of every session
--- All subsequent commands reference these variables
+-- run this block at the start of every session
+-- all subsequent commands reference these variables
 -- =================================================================
 
 -- ┌─────────────────────────────────────────────────────────────────┐
 -- │ STEP 1: Set your solution context                               │
 -- └─────────────────────────────────────────────────────────────────┘
-SET SOLUTION = 'RADI';           -- << CHANGE THIS (e.g., RADI, EDW, CLAIMS)
-SET CLIENT   = 'BCBSXX';         -- << CHANGE THIS (e.g., BCBSXX, ACME, CLIENT1)
+set SOLUTION = 'RADI';           -- << change this (e.g., RADI, EDW, CLAIMS)
+set CLIENT   = 'BCBSXX';         -- << change this (e.g., BCBSXX, ACME, CLIENT1)
 
 -- ┌─────────────────────────────────────────────────────────────────┐
 -- │ STEP 2: Derived schema names (auto-generated)                   │
 -- └─────────────────────────────────────────────────────────────────┘
-SET STAGE_SCHEMA   = $SOLUTION || '_STAGE';
-SET BRONZE_SCHEMA  = $SOLUTION || '_BRONZE';
-SET SILVER_SCHEMA  = $SOLUTION || '_SILVER';
-SET GOLD_SCHEMA    = $SOLUTION || '_GOLD';
-SET REF_SCHEMA     = $SOLUTION || '_REF';
-SET PROFILE_SCHEMA = $SOLUTION || '_PROFILE';
+set STAGE_SCHEMA   = $SOLUTION || '_STAGE';
+set BRONZE_SCHEMA  = $SOLUTION || '_BRONZE';
+set SILVER_SCHEMA  = $SOLUTION || '_SILVER';
+set GOLD_SCHEMA    = $SOLUTION || '_GOLD';
+set REF_SCHEMA     = $SOLUTION || '_REF';
+set PROFILE_SCHEMA = $SOLUTION || '_PROFILE';
 
 -- ┌─────────────────────────────────────────────────────────────────┐
 -- │ STEP 3: Stage and target configuration                          │
 -- └─────────────────────────────────────────────────────────────────┘
-SET stageName    = '@' || $STAGE_SCHEMA || '.INBOUND_STAGE';
-SET targetSchema = 'PROJ_' || $CLIENT || '_DB.' || $STAGE_SCHEMA;
+set stageName    = '@' || $STAGE_SCHEMA || '.INBOUND_STAGE';
+set targetSchema = 'PROJ_' || $CLIENT || '_DB.' || $STAGE_SCHEMA;
 
 -- ┌─────────────────────────────────────────────────────────────────┐
 -- │ STEP 4: Affine metadata references (required for ingestion)     │
 -- └─────────────────────────────────────────────────────────────────┘
-SET fileLogRef = (
-    SELECT SYSTEM$REFERENCE(
+set fileLogRef = (
+    select system$reference(
         'table',
         'affine.ingestion_meta.file_processing_log',
         'session',
@@ -112,8 +115,8 @@ SET fileLogRef = (
     )
 );
 
-SET schemaRef = (
-    SELECT SYSTEM$REFERENCE(
+set schemaRef = (
+    select system$reference(
         'table',
         'affine.ingestion_meta.schema_registry',
         'session',
@@ -124,17 +127,17 @@ SET schemaRef = (
 -- ┌─────────────────────────────────────────────────────────────────┐
 -- │ STEP 5: Validate configuration                                  │
 -- └─────────────────────────────────────────────────────────────────┘
-SELECT
-    $SOLUTION      AS solution,
-    $CLIENT        AS client,
-    $STAGE_SCHEMA  AS stage_schema,
-    $BRONZE_SCHEMA AS bronze_schema,
-    $stageName     AS stage_name,
-    $targetSchema  AS target_schema;
+select
+    $SOLUTION      as solution,
+    $CLIENT        as client,
+    $STAGE_SCHEMA  as stage_schema,
+    $BRONZE_SCHEMA as bronze_schema,
+    $stageName     as stage_name,
+    $targetSchema  as target_schema;
 
--- Validate Affine references work
-SELECT TOP 1 name, status, status_desc FROM IDENTIFIER($fileLogRef);
-SELECT TOP 1 * FROM IDENTIFIER($schemaRef);
+-- validate Affine references work
+select top 1 name, status, status_desc from identifier($fileLogRef);
+select top 1 * from identifier($schemaRef);
 ```
 
 ### Variable Reference
@@ -160,7 +163,7 @@ SELECT TOP 1 * FROM IDENTIFIER($schemaRef);
 
 ### Overview
 
-Before any data can be ingested or processed, all database schemas and tables must be created. This step uses the session variables to create properly named schemas.
+Before any data can be ingested or processed, all database schemas and tables must be created. This step uses the session variables to create properly named schemas and verify that an external stage is in place.
 
 ### Prerequisites
 
@@ -172,33 +175,65 @@ Before any data can be ingested or processed, all database schemas and tables mu
 
 ```sql
 -- =================================================================
--- CREATE SCHEMAS (Using Session Variables)
+-- create schemas (using session variables)
 -- =================================================================
--- Ensure Master Configuration Block has been run first!
+-- ensure master configuration block has been run first!
 -- =================================================================
 
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($STAGE_SCHEMA);
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($BRONZE_SCHEMA);
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($SILVER_SCHEMA);
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($GOLD_SCHEMA);
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($REF_SCHEMA);
-CREATE SCHEMA IF NOT EXISTS IDENTIFIER($PROFILE_SCHEMA);
+create schema if not exists identifier($STAGE_SCHEMA);
+create schema if not exists identifier($BRONZE_SCHEMA);
+create schema if not exists identifier($SILVER_SCHEMA);
+create schema if not exists identifier($GOLD_SCHEMA);
+create schema if not exists identifier($REF_SCHEMA);
+create schema if not exists identifier($PROFILE_SCHEMA);
 
--- Verify schemas created
-SHOW SCHEMAS LIKE $SOLUTION || '%';
+-- verify schemas created
+show schemas like $SOLUTION || '%';
+```
+
+### Setup External Stage
+
+After the schemas are created, an external stage named `INBOUND_STAGE` must exist in `$STAGE_SCHEMA` before ingestion can run. Check whether one already exists, and create it if not.
+
+#### Check If Stage Exists
+
+```sql
+-- list all stages in the stage schema
+show stages in schema identifier($STAGE_SCHEMA);
+```
+
+If `INBOUND_STAGE` appears in the results, skip the rest of this section. If not, follow the steps below for your cloud provider.
+
+#### Create External Stage
+
+Follow the [Installation Guide — Appendix A](Installation-Guide#appendix-a-configuring-your-own-external-stage) for cloud-specific instructions (S3, Azure, GCS) to create a storage integration and stage named `INBOUND_STAGE` in `$STAGE_SCHEMA`.
+
+#### Confirm Stage Variable
+
+After creating your stage, confirm that the `$stageName` session variable matches your stage location:
+
+```sql
+-- confirm stageName points to the stage
+select $stageName;
+
+-- if needed, reset the variable
+set stageName = '@' || $STAGE_SCHEMA || '.INBOUND_STAGE';
+
+-- verify stage is accessible and list contents
+show stages in schema identifier($STAGE_SCHEMA);
 ```
 
 ### Validation After DDL Creation
 
 ```sql
--- Verify table counts by schema
-SELECT
+-- verify table counts by schema
+select
     table_schema,
-    COUNT(*) AS table_count
-FROM information_schema.tables
-WHERE table_schema LIKE $SOLUTION || '%'
-GROUP BY table_schema
-ORDER BY table_schema;
+    count(*) as table_count
+from information_schema.tables
+where table_schema like $SOLUTION || '%'
+group by table_schema
+order by table_schema;
 ```
 
 ### Troubleshooting
@@ -206,22 +241,22 @@ ORDER BY table_schema;
 #### Issue: Permission Denied
 
 ```sql
--- Grant schema creation permissions
-GRANT CREATE SCHEMA ON DATABASE <database_name> TO ROLE <your_role>;
+-- grant schema creation permissions
+grant create schema on database <database_name> to role <your_role>;
 ```
 
 #### Issue: Schema Already Exists - Reset
 
 ```sql
--- Drop and recreate if needed (CAUTION: Data loss)
-DROP SCHEMA IF EXISTS IDENTIFIER($STAGE_SCHEMA) CASCADE;
-DROP SCHEMA IF EXISTS IDENTIFIER($BRONZE_SCHEMA) CASCADE;
-DROP SCHEMA IF EXISTS IDENTIFIER($SILVER_SCHEMA) CASCADE;
-DROP SCHEMA IF EXISTS IDENTIFIER($GOLD_SCHEMA) CASCADE;
-DROP SCHEMA IF EXISTS IDENTIFIER($REF_SCHEMA) CASCADE;
-DROP SCHEMA IF EXISTS IDENTIFIER($PROFILE_SCHEMA) CASCADE;
+-- drop and recreate if needed (caution: data loss)
+drop schema if exists identifier($STAGE_SCHEMA) cascade;
+drop schema if exists identifier($BRONZE_SCHEMA) cascade;
+drop schema if exists identifier($SILVER_SCHEMA) cascade;
+drop schema if exists identifier($GOLD_SCHEMA) cascade;
+drop schema if exists identifier($REF_SCHEMA) cascade;
+drop schema if exists identifier($PROFILE_SCHEMA) cascade;
 
--- Then re-run DDL script
+-- then re-run create schemas block
 ```
 
 ---
@@ -242,7 +277,7 @@ DROP SCHEMA IF EXISTS IDENTIFIER($PROFILE_SCHEMA) CASCADE;
 - **client:** Client identifier (matches $CLIENT variable)
 - **solution:** Solution/project name (matches $SOLUTION variable)
 - **source:** Data source or system (e.g., CMS_RETURN, EDW, ENROLLMENT)
-- **format:** File format or transaction type (e.g., MAO-004, X12, CSV)
+- **format:** File format or transaction type (e.g., MAO_004, X12, CSV)
 - **files.*:** Actual data files
 
 #### 1.1.2 File Structure Examples
@@ -252,8 +287,8 @@ Using `$CLIENT = 'BCBSXX'` and `$SOLUTION = 'RADI'`:
 **CMS Return Files (Fixed-Width):**
 ```
 \BCBSXX\RADI\CMS_RESPONSE\MMR\mmr_files.txt
-\BCBSXX\RADI\CMS_RESPONSE\MAO-004\mao004_files.txt
-\BCBSXX\RADI\CMS_RESPONSE\MAO-002\mao002_files.txt
+\BCBSXX\RADI\CMS_RESPONSE\MAO_004\mao004_files.txt
+\BCBSXX\RADI\CMS_RESPONSE\MAO_002\mao002_files.txt
 \BCBSXX\RADI\CMS_RESPONSE\MOR\mor_files.txt
 ```
 
@@ -286,22 +321,22 @@ Using `$CLIENT = 'BCBSXX'` and `$SOLUTION = 'RADI'`:
 #### 1.1.4 Verification Queries
 
 ```sql
--- Check if schema exists in registry
-SELECT client_id,
+-- check if schema exists in registry
+select client_id,
     name,
     description,
     file_type,
     version,
     created_at
-FROM affine.ingestion_meta.schema_registry
-WHERE file_type IN ('MAO_004', 'MAO_002', 'MOR_HCC', 'MOR_RX', 'MMR')
-ORDER BY name;
+from affine.ingestion_meta.schema_registry
+where file_type in ('MAO_004', 'MAO_002', 'MOR_HCC', 'MOR_RX', 'MMR')
+order by name;
 
--- List files in stage (using session variables)
-LIST @IDENTIFIER($stageName) PATTERN='.*' || $CLIENT || '/' || $SOLUTION || '/.*';
+-- list files in stage (using session variables)
+list @identifier($stageName) pattern='.*' || $CLIENT || '/' || $SOLUTION || '/.*';
 
--- Verify stage exists
-SHOW STAGES LIKE '%' || $SOLUTION || '%';
+-- verify stage exists
+show stages like '%' || $SOLUTION || '%';
 ```
 
 #### 1.1.5 Pre-Ingestion Checklist
@@ -333,8 +368,8 @@ SHOW STAGES LIKE '%' || $SOLUTION || '%';
 ### 1A.1 Set Active Schema
 
 ```sql
--- Set the active schema for this session
-USE SCHEMA IDENTIFIER($STAGE_SCHEMA);
+-- set the active schema for this session
+use schema identifier($STAGE_SCHEMA);
 ```
 
 ### 1A.2 Text Delimited Files Ingestion
@@ -345,135 +380,135 @@ Used for: Enrollment, Provider, Medical Claims, RX Claims, and similar structure
 
 ```sql
 -- =================================================================
--- ENROLLMENT DATA INGESTION
+-- enrollment data ingestion
 -- =================================================================
-SELECT 'Ingesting Enrollment Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting Enrollment Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_text_delimited(
+call affine.ingestion.parse_text_delimited(
     $stageName || '/enrollment/',
     $targetSchema || '.raw_enrollment',
     $fileLogRef,
-    '|',                                     -- Delimiter (pipe)
-    'true'                                   -- Has header row
+    '|',                                     -- delimiter (pipe)
+    'true'                                   -- has header row
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_ENROLLMENT';
-SELECT
-    COUNT(*) AS records_loaded,
-    COUNT(DISTINCT member_id) AS unique_members,
-    MAX(load_date) AS last_load_date
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_ENROLLMENT';
+select
+    count(*) as records_loaded,
+    count(distinct member_id) as unique_members,
+    max(load_date) as last_load_date
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'Enrollment Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'Enrollment Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.2.2 Provider Data Ingestion
 
 ```sql
 -- =================================================================
--- PROVIDER DATA INGESTION
+-- provider data ingestion
 -- =================================================================
-SELECT 'Ingesting Provider Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting Provider Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_text_delimited(
+call affine.ingestion.parse_text_delimited(
     $stageName || '/provider/',
     $targetSchema || '.raw_provider',
     $fileLogRef,
-    '',                                      -- Auto-detect delimiter
-    ''                                       -- Auto-detect header
+    '',                                      -- auto-detect delimiter
+    ''                                       -- auto-detect header
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_PROVIDER';
-SELECT
-    COUNT(*) AS records_loaded,
-    COUNT(DISTINCT npi) AS unique_npis
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_PROVIDER';
+select
+    count(*) as records_loaded,
+    count(distinct npi) as unique_npis
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'Provider Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'Provider Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.2.3 Medical Claims Data Ingestion
 
 ```sql
 -- =================================================================
--- MEDICAL CLAIMS DATA INGESTION
+-- medical claims data ingestion
 -- =================================================================
-SELECT 'Ingesting Medical Claims Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting Medical Claims Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_text_delimited(
+call affine.ingestion.parse_text_delimited(
     $stageName || '/medical_claims/',
     $targetSchema || '.raw_medical_claim',
     $fileLogRef,
-    '|',                                     -- Delimiter (pipe)
-    'true'                                   -- Has header row
+    '|',                                     -- delimiter (pipe)
+    'true'                                   -- has header row
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_MEDICAL_CLAIM';
-SELECT
-    COUNT(*) AS claims_loaded,
-    COUNT(DISTINCT claim_id) AS unique_claims
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_MEDICAL_CLAIM';
+select
+    count(*) as claims_loaded,
+    count(distinct claim_id) as unique_claims
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'Medical Claims Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'Medical Claims Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.2.4 RX Claims Data Ingestion
 
 ```sql
 -- =================================================================
--- RX CLAIMS DATA INGESTION
+-- rx claims data ingestion
 -- =================================================================
-SELECT 'Ingesting RX Claims Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting RX Claims Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_text_delimited(
+call affine.ingestion.parse_text_delimited(
     $stageName || '/rx_claims/',
     $targetSchema || '.raw_rx_claims',
     $fileLogRef,
-    '|',                                     -- Delimiter (pipe)
-    'true'                                   -- Has header row
+    '|',                                     -- delimiter (pipe)
+    'true'                                   -- has header row
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_RX_CLAIMS';
-SELECT
-    COUNT(*) AS claims_loaded,
-    COUNT(DISTINCT claim_id) AS unique_claims
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_RX_CLAIMS';
+select
+    count(*) as claims_loaded,
+    count(distinct claim_id) as unique_claims
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'RX Claims Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'RX Claims Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.2.5 MMR Data Ingestion (Text Delimited)
 
 ```sql
 -- =================================================================
--- MMR ENROLLMENT DATA INGESTION (Delimited Format)
+-- mmr enrollment data ingestion (delimited format)
 -- =================================================================
-SELECT 'Ingesting MMR Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting MMR Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_text_delimited(
+call affine.ingestion.parse_text_delimited(
     $stageName || '/mmr/',
     $targetSchema || '.raw_mmr',
     $fileLogRef,
-    '',                                      -- Auto-detect delimiter
-    'true'                                   -- Has header row
+    '',                                      -- auto-detect delimiter
+    'true'                                   -- has header row
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_MMR';
-SELECT
-    COUNT(*) AS records_loaded
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_MMR';
+select
+    count(*) as records_loaded
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'MMR Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'MMR Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 ### 1A.3 X12 EDI Files Ingestion
@@ -486,94 +521,94 @@ Used for: 837 Professional and Institutional Claims, 834 Enrollment, 999 Acknowl
 
 ```sql
 -- =================================================================
--- X12 837 CLAIMS INGESTION (Professional & Institutional)
+-- x12 837 claims ingestion (professional & institutional)
 -- =================================================================
--- One call ingests BOTH 837P and 837I claim types
--- Parser auto-routes based on claim type indicators
+-- one call ingests both 837P and 837I claim types
+-- parser auto-routes based on claim type indicators
 -- =================================================================
 
-SELECT 'Ingesting X12 837 Claims...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting X12 837 Claims...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_x12_files(
+call affine.ingestion.parse_x12_files(
     $stageName || '/x12_837/',
     $targetSchema,
     $fileLogRef
 );
 
--- Verify 837P Professional claims
-SET verify_table = $targetSchema || '.X12_837P';
-SELECT
-    '837P Professional' AS claim_type,
-    COUNT(*) AS records_loaded
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- verify 837P professional claims
+set verify_table = $targetSchema || '.X12_837P';
+select
+    '837P Professional' as claim_type,
+    count(*) as records_loaded
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
--- Verify 837I Institutional claims
-SET verify_table = $targetSchema || '.X12_837I';
-SELECT
-    '837I Institutional' AS claim_type,
-    COUNT(*) AS records_loaded
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- verify 837I institutional claims
+set verify_table = $targetSchema || '.X12_837I';
+select
+    '837I Institutional' as claim_type,
+    count(*) as records_loaded
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT '837 Claims Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select '837 Claims Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.3.2 X12 834 Enrollment & Maintenance
 
 ```sql
 -- =================================================================
--- X12 834 ENROLLMENT & MAINTENANCE
+-- x12 834 enrollment & maintenance
 -- =================================================================
-SELECT 'Ingesting X12 834 Enrollment...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting X12 834 Enrollment...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_x12_files(
+call affine.ingestion.parse_x12_files(
     $stageName || '/x12_834/',
     $targetSchema,
     $fileLogRef
 );
 
--- Verify 834 Enrollment
-SET verify_table = $targetSchema || '.X12_834';
-SELECT
-    '834 Enrollment' AS transaction_type,
-    COUNT(*) AS records_loaded
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- verify 834 enrollment
+set verify_table = $targetSchema || '.X12_834';
+select
+    '834 Enrollment' as transaction_type,
+    count(*) as records_loaded
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT '834 Enrollment Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select '834 Enrollment Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.3.3 X12 999 & 277CA Response Files
 
 ```sql
 -- =================================================================
--- X12 999 CLAIM ACKNOWLEDGEMENT
+-- x12 999 claim acknowledgement
 -- =================================================================
-CALL affine.ingestion.parse_x12_files(
+call affine.ingestion.parse_x12_files(
     $stageName || '/x12_999/',
     $targetSchema,
     $fileLogRef
 );
 
-SET verify_table = $targetSchema || '.X12_999';
-SELECT '999 Acknowledgement' AS type, COUNT(*) AS records
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+set verify_table = $targetSchema || '.X12_999';
+select '999 Acknowledgement' as type, count(*) as records
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
 -- =================================================================
--- X12 277CA CLAIM RESPONSE
+-- x12 277CA claim response
 -- =================================================================
-CALL affine.ingestion.parse_x12_files(
+call affine.ingestion.parse_x12_files(
     $stageName || '/x12_277CA/',
     $targetSchema,
     $fileLogRef
 );
 
-SET verify_table = $targetSchema || '.X12_277CA';
-SELECT '277CA Response' AS type, COUNT(*) AS records
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+set verify_table = $targetSchema || '.X12_277CA';
+select '277CA Response' as type, count(*) as records
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 ```
 
 ### 1A.4 Fixed-Width Files Ingestion (CMS Returns)
@@ -586,127 +621,127 @@ Used for: MAO-004, MAO-002, MOR, MMR (CMS return files) and other fixed-position
 
 ```sql
 -- =================================================================
--- MAO-004 INGESTION (CMS Claim-Level Returns)
+-- mao-004 ingestion (cms claim-level returns)
 -- =================================================================
--- Multi-record type file: Header (H), Detail (D), Trailer (T)
--- Parser auto-routes to appropriate tables
+-- multi-record type file: header (H), detail (D), trailer (T)
+-- parser auto-routes to appropriate tables
 -- =================================================================
 
-SELECT 'Ingesting MAO-004...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting MAO-004...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_fixed_width_files(
+call affine.ingestion.parse_fixed_width_files(
     $stageName || '/mao_004/',
     $targetSchema,
     $fileLogRef,
-    $schemaRef                               -- Required for fixed-width
+    $schemaRef                               -- required for fixed-width
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.MAO_004_HEADER';
-SELECT 'Header' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+-- quick verification
+set verify_table = $targetSchema || '.MAO_004_HEADER';
+select 'Header' as record_type, count(*) as records_loaded
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT 'Detail' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($targetSchema || '.MAO_004_DETAIL')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select 'Detail' as record_type, count(*) as records_loaded
+from identifier($targetSchema || '.MAO_004_DETAIL')
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT 'Trailer' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($targetSchema || '.MAO_004_TRAILER')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+select 'Trailer' as record_type, count(*) as records_loaded
+from identifier($targetSchema || '.MAO_004_TRAILER')
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'MAO-004 Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'MAO-004 Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.4.2 MAO-002 Ingestion (Header, Detail, Trailer)
 
 ```sql
 -- =================================================================
--- MAO-002 INGESTION (CMS Diagnosis-Level Returns)
+-- mao-002 ingestion (cms diagnosis-level returns)
 -- =================================================================
-SELECT 'Ingesting MAO-002...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting MAO-002...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_fixed_width_files(
+call affine.ingestion.parse_fixed_width_files(
     $stageName || '/mao_002/',
     $targetSchema,
     $fileLogRef,
     $schemaRef
 );
 
--- Quick verification
-SELECT 'Header' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($targetSchema || '.MAO_002_HEADER')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+-- quick verification
+select 'Header' as record_type, count(*) as records_loaded
+from identifier($targetSchema || '.MAO_002_HEADER')
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT 'Detail' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($targetSchema || '.MAO_002_DETAIL')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select 'Detail' as record_type, count(*) as records_loaded
+from identifier($targetSchema || '.MAO_002_DETAIL')
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT 'Trailer' AS record_type, COUNT(*) AS records_loaded
-FROM IDENTIFIER($targetSchema || '.MAO_002_TRAILER')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+select 'Trailer' as record_type, count(*) as records_loaded
+from identifier($targetSchema || '.MAO_002_TRAILER')
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'MAO-002 Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'MAO-002 Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.4.3 MOR Data Ingestion
 
 ```sql
 -- =================================================================
--- MOR INGESTION (Medicare Operations Report)
+-- mor ingestion (medicare operations report)
 -- =================================================================
-SELECT 'Ingesting MOR Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting MOR Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_fixed_width_files(
+call affine.ingestion.parse_fixed_width_files(
     $stageName || '/mor/',
     $targetSchema,
     $fileLogRef,
     $schemaRef
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.MOR';
-SELECT
-    COUNT(*) AS records_loaded,
-    COUNT(DISTINCT member_id) AS unique_members
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.MOR';
+select
+    count(*) as records_loaded,
+    count(distinct member_id) as unique_members
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'MOR Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'MOR Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### 1A.4.4 MMR Data Ingestion (Fixed-Width)
 
 ```sql
 -- =================================================================
--- MMR INGESTION (Medicare Monthly Membership Report - Fixed-Width)
+-- mmr ingestion (medicare monthly membership report - fixed-width)
 -- =================================================================
-SELECT 'Ingesting MMR Data...' AS step, CURRENT_TIMESTAMP AS start_time;
+select 'Ingesting MMR Data...' as step, current_timestamp as start_time;
 
-CALL affine.ingestion.parse_fixed_width_files(
-    $stageName || '/mmr_2022_2023/',        -- Adjust path for year range
+call affine.ingestion.parse_fixed_width_files(
+    $stageName || '/mmr_2022_2023/',        -- adjust path for year range
     $targetSchema,
     $fileLogRef,
     $schemaRef
 );
 
--- Quick verification
-SET verify_table = $targetSchema || '.RAW_MMR';
-SELECT
-    COUNT(*) AS records_loaded,
-    COUNT(DISTINCT member_id) AS unique_members
-FROM IDENTIFIER($verify_table)
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+-- quick verification
+set verify_table = $targetSchema || '.RAW_MMR';
+select
+    count(*) as records_loaded,
+    count(distinct member_id) as unique_members
+from identifier($verify_table)
+where cast(META:source_file.processed_at as date) >= current_date;
 
-SELECT 'MMR Ingestion Complete' AS status, CURRENT_TIMESTAMP AS end_time;
+select 'MMR Ingestion Complete' as status, current_timestamp as end_time;
 ```
 
 #### MOR HCC Model Views Reference
@@ -775,15 +810,15 @@ Follow this workflow when implementing Stage Views for a new client:
 #### Step 1: Identify Source Column Structure
 
 ```sql
--- Review the raw table structure for each client-specific table
-DESCRIBE TABLE IDENTIFIER($targetSchema || '.RAW_ENROLLMENT');
-DESCRIBE TABLE IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM');
-DESCRIBE TABLE IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS');
-DESCRIBE TABLE IDENTIFIER($targetSchema || '.RAW_PROVIDER');
+-- review the raw table structure for each client-specific table
+describe table identifier($targetSchema || '.RAW_ENROLLMENT');
+describe table identifier($targetSchema || '.RAW_MEDICAL_CLAIM');
+describe table identifier($targetSchema || '.RAW_RX_CLAIMS');
+describe table identifier($targetSchema || '.RAW_PROVIDER');
 
--- Sample data to understand content
-SELECT * FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT') LIMIT 100;
-SELECT * FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM') LIMIT 100;
+-- sample data to understand content
+select * from identifier($targetSchema || '.RAW_ENROLLMENT') limit 100;
+select * from identifier($targetSchema || '.RAW_MEDICAL_CLAIM') limit 100;
 ```
 
 #### Step 2: Map Columns to Standard Schema
@@ -802,85 +837,85 @@ Modify the view SQL to implement your column mappings. Example structure:
 
 ```sql
 -- =================================================================
--- VW_ENROLLMENT - Client-Specific Implementation
+-- VW_ENROLLMENT - client-specific implementation
 -- =================================================================
 -- Client: $CLIENT
 -- Last Modified: YYYY-MM-DD
 -- Modified By: [Your Name]
 -- =================================================================
 
-CREATE OR REPLACE VIEW IDENTIFIER($STAGE_SCHEMA || '.VW_ENROLLMENT') AS
-SELECT
+create or replace view identifier($STAGE_SCHEMA || '.VW_ENROLLMENT') as
+select
     -- ┌─────────────────────────────────────────────────────────────┐
     -- │ Member Identification - MAP YOUR COLUMNS HERE               │
     -- └─────────────────────────────────────────────────────────────┘
-    MBR_ID                      AS member_id,           -- << Map your member ID column
-    MBR_ALT_ID                  AS alternate_member_id, -- << Map alternate ID if exists
-    
+    MBR_ID                      as member_id,           -- << map your member ID column
+    MBR_ALT_ID                  as alternate_member_id, -- << map alternate ID if exists
+
     -- ┌─────────────────────────────────────────────────────────────┐
     -- │ Demographics - MAP YOUR COLUMNS HERE                        │
     -- └─────────────────────────────────────────────────────────────┘
-    TRY_TO_DATE(DOB, 'YYYYMMDD') AS date_of_birth,      -- << Adjust date format
-    CASE UPPER(GENDER_CD)
-        WHEN 'M' THEN 'MALE'
-        WHEN 'F' THEN 'FEMALE'
-        ELSE 'UNKNOWN'
-    END                         AS gender,              -- << Adjust gender codes
-    
+    try_to_date(DOB, 'YYYYMMDD') as date_of_birth,      -- << adjust date format
+    case upper(GENDER_CD)
+        when 'M' then 'MALE'
+        when 'F' then 'FEMALE'
+        else 'UNKNOWN'
+    end                         as gender,              -- << adjust gender codes
+
     -- ┌─────────────────────────────────────────────────────────────┐
     -- │ Coverage Dates - MAP YOUR COLUMNS HERE                      │
     -- └─────────────────────────────────────────────────────────────┘
-    TRY_TO_DATE(EFF_DT, 'YYYYMMDD')  AS effective_date, -- << Adjust date format
-    TRY_TO_DATE(TERM_DT, 'YYYYMMDD') AS termination_date,
-    
+    try_to_date(EFF_DT, 'YYYYMMDD')  as effective_date, -- << adjust date format
+    try_to_date(TERM_DT, 'YYYYMMDD') as termination_date,
+
     -- ┌─────────────────────────────────────────────────────────────┐
     -- │ Plan Information - MAP YOUR COLUMNS HERE                    │
     -- └─────────────────────────────────────────────────────────────┘
-    PLAN_ID                     AS plan_id,
-    CONTRACT_ID                 AS contract_id,
-    PBP_ID                      AS pbp_id,
-    
+    PLAN_ID                     as plan_id,
+    CONTRACT_ID                 as contract_id,
+    PBP_ID                      as pbp_id,
+
     -- ┌─────────────────────────────────────────────────────────────┐
     -- │ Metadata (Do Not Modify)                                    │
     -- └─────────────────────────────────────────────────────────────┘
     load_date,
     file_name,
-    'EDW' AS source_system
+    'EDW' as source_system
 
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT');
+from identifier($targetSchema || '.RAW_ENROLLMENT');
 ```
 
 #### Step 4: Deploy and Validate Views
 
 ```sql
 -- =================================================================
--- DEPLOY CLIENT-SPECIFIC VIEWS
+-- deploy client-specific views
 -- =================================================================
--- Execute the modified view SQL files in order:
+-- execute the modified view SQL files in order:
 -- 1. vw_enrollment.sql
 -- 2. vw_edw_medical_claims.sql
 -- 3. vw_rx_claims.sql
 -- 4. vw_provider.sql
 -- =================================================================
 
--- Validate views were created successfully
-SHOW VIEWS IN SCHEMA IDENTIFIER($STAGE_SCHEMA);
+-- validate views were created successfully
+show views in schema identifier($STAGE_SCHEMA);
 
--- Validate record counts match source tables
-SELECT 'RAW_ENROLLMENT' AS source, COUNT(*) AS cnt
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-UNION ALL
-SELECT 'VW_ENROLLMENT' AS source, COUNT(*) AS cnt
-FROM IDENTIFIER($STAGE_SCHEMA || '.VW_ENROLLMENT');
+-- validate record counts match source tables
+select 'RAW_ENROLLMENT' as source, count(*) as cnt
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+union all
+select 'VW_ENROLLMENT' as source, count(*) as cnt
+from identifier($STAGE_SCHEMA || '.VW_ENROLLMENT');
 
--- Validate no data loss in transformations
-SELECT 'VW_ENROLLMENT Validation' AS check_name,
-    COUNT(*) AS total_records,
-    COUNT(member_id) AS valid_member_id,
-    COUNT(date_of_birth) AS valid_dob,
-    COUNT(effective_date) AS valid_eff_date,
-    SUM(CASE WHEN date_of_birth = '1970-01-01' THEN 1 ELSE 0 END) AS suspect_dob_1970
-FROM IDENTIFIER($STAGE_SCHEMA || '.VW_ENROLLMENT');
+-- validate no data loss in transformations
+select 'VW_ENROLLMENT Validation' as check_name,
+    count(*) as total_records,
+    count(member_id) as valid_member_id,
+    count(date_of_birth) as valid_dob,
+    count(effective_date) as valid_eff_date,
+    sum(case when date_of_birth = '1970-01-01' then 1 else 0 end) as suspect_dob_1970
+from identifier($STAGE_SCHEMA || '.VW_ENROLLMENT');
 ```
 
 ### Complete View Inventory
@@ -938,58 +973,58 @@ Validate record counts and check for expected volumes:
 
 ```sql
 -- =================================================================
--- DATA VOLUME VALIDATION
+-- data volume validation
 -- =================================================================
 
-SELECT 'Running Data Volume Validation...' AS step;
+select 'Running Data Volume Validation...' as step;
 
-SELECT
-    'Enrollment' AS dataset,
-    META:source_file.name AS source_file_name,
-    COUNT(*) AS records_ingested,
-    MAX(CAST(META:source_file.processed_at AS DATE)) AS last_load_date,
-    COUNT(DISTINCT META:source_file.name) AS files_processed
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-GROUP BY META:source_file.name
+select
+    'Enrollment' as dataset,
+    META:source_file.name as source_file_name,
+    count(*) as records_ingested,
+    max(cast(META:source_file.processed_at as date)) as last_load_date,
+    count(distinct META:source_file.name) as files_processed
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+where cast(META:source_file.processed_at as date) >= current_date
+group by META:source_file.name
 
-UNION ALL
+union all
 
-SELECT
-    'Provider' AS dataset,
-    META:source_file.name AS source_file_name,
-    COUNT(*) AS records_ingested,
-    MAX(CAST(META:source_file.processed_at AS DATE)) AS last_load_date,
-    COUNT(DISTINCT META:source_file.name) AS files_processed
-FROM IDENTIFIER($targetSchema || '.RAW_PROVIDER')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-GROUP BY META:source_file.name
+select
+    'Provider' as dataset,
+    META:source_file.name as source_file_name,
+    count(*) as records_ingested,
+    max(cast(META:source_file.processed_at as date)) as last_load_date,
+    count(distinct META:source_file.name) as files_processed
+from identifier($targetSchema || '.RAW_PROVIDER')
+where cast(META:source_file.processed_at as date) >= current_date
+group by META:source_file.name
 
-UNION ALL
+union all
 
-SELECT
-    'Medical Claims' AS dataset,
-    META:source_file.name AS source_file_name,
-    COUNT(*) AS records_ingested,
-    MAX(CAST(META:source_file.processed_at AS DATE)) AS last_load_date,
-    COUNT(DISTINCT META:source_file.name) AS files_processed
-FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-GROUP BY META:source_file.name
+select
+    'Medical Claims' as dataset,
+    META:source_file.name as source_file_name,
+    count(*) as records_ingested,
+    max(cast(META:source_file.processed_at as date)) as last_load_date,
+    count(distinct META:source_file.name) as files_processed
+from identifier($targetSchema || '.RAW_MEDICAL_CLAIM')
+where cast(META:source_file.processed_at as date) >= current_date
+group by META:source_file.name
 
-UNION ALL
+union all
 
-SELECT
-    'RX Claims' AS dataset,
-    META:source_file.name AS source_file_name,
-    COUNT(*) AS records_ingested,
-    MAX(CAST(META:source_file.processed_at AS DATE)) AS last_load_date,
-    COUNT(DISTINCT META:source_file.name) AS files_processed
-FROM IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-GROUP BY META:source_file.name
+select
+    'RX Claims' as dataset,
+    META:source_file.name as source_file_name,
+    count(*) as records_ingested,
+    max(cast(META:source_file.processed_at as date)) as last_load_date,
+    count(distinct META:source_file.name) as files_processed
+from identifier($targetSchema || '.RAW_RX_CLAIMS')
+where cast(META:source_file.processed_at as date) >= current_date
+group by META:source_file.name
 
-ORDER BY dataset;
+order by dataset;
 ```
 
 **Review Criteria:**
@@ -1004,48 +1039,48 @@ Check for missing critical identifiers:
 
 ```sql
 -- =================================================================
--- NULL KEY DETECTION
+-- null key detection
 -- =================================================================
 
-SELECT 'Checking for NULL Keys...' AS step;
+select 'Checking for NULL Keys...' as step;
 
-SELECT
-    'Enrollment - NULL member_id' AS issue,
-    COUNT(*) AS record_count,
-    ROUND(COUNT(*) * 100.0 / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS percentage
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-WHERE member_id IS NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Enrollment - NULL member_id' as issue,
+    count(*) as record_count,
+    round(count(*) * 100.0 / nullif(sum(count(*)) over (), 0), 2) as percentage
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+where member_id is null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'Provider - NULL provider_id' AS issue,
-    COUNT(*) AS record_count,
-    ROUND(COUNT(*) * 100.0 / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS percentage
-FROM IDENTIFIER($targetSchema || '.RAW_PROVIDER')
-WHERE provider_id IS NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Provider - NULL provider_id' as issue,
+    count(*) as record_count,
+    round(count(*) * 100.0 / nullif(sum(count(*)) over (), 0), 2) as percentage
+from identifier($targetSchema || '.RAW_PROVIDER')
+where provider_id is null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'Medical Claims - NULL claim_id' AS issue,
-    COUNT(*) AS record_count,
-    ROUND(COUNT(*) * 100.0 / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS percentage
-FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM')
-WHERE claim_id IS NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Medical Claims - NULL claim_id' as issue,
+    count(*) as record_count,
+    round(count(*) * 100.0 / nullif(sum(count(*)) over (), 0), 2) as percentage
+from identifier($targetSchema || '.RAW_MEDICAL_CLAIM')
+where claim_id is null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'RX Claims - NULL claim_id' AS issue,
-    COUNT(*) AS record_count,
-    ROUND(COUNT(*) * 100.0 / NULLIF(SUM(COUNT(*)) OVER (), 0), 2) AS percentage
-FROM IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS')
-WHERE claim_id IS NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+select
+    'RX Claims - NULL claim_id' as issue,
+    count(*) as record_count,
+    round(count(*) * 100.0 / nullif(sum(count(*)) over (), 0), 2) as percentage
+from identifier($targetSchema || '.RAW_RX_CLAIMS')
+where claim_id is null
+  and cast(META:source_file.processed_at as date) >= current_date;
 ```
 
 **Review Criteria:**
@@ -1059,48 +1094,48 @@ Check for invalid date formats:
 
 ```sql
 -- =================================================================
--- DATE PARSING VALIDATION
+-- date parsing validation
 -- =================================================================
 
-SELECT 'Validating Date Fields...' AS step;
+select 'Validating Date Fields...' as step;
 
-SELECT
-    'Enrollment - Invalid effective_date' AS issue,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-WHERE TRY_TO_DATE(effective_date) IS NULL
-  AND effective_date IS NOT NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Enrollment - Invalid effective_date' as issue,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+where try_to_date(effective_date) is null
+  and effective_date is not null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'Enrollment - Invalid date_of_birth' AS issue,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-WHERE TRY_TO_DATE(date_of_birth) IS NULL
-  AND date_of_birth IS NOT NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Enrollment - Invalid date_of_birth' as issue,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+where try_to_date(date_of_birth) is null
+  and date_of_birth is not null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'Medical Claims - Invalid service_date' AS issue,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM')
-WHERE TRY_TO_DATE(service_date) IS NULL
-  AND service_date IS NOT NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Medical Claims - Invalid service_date' as issue,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_MEDICAL_CLAIM')
+where try_to_date(service_date) is null
+  and service_date is not null
+  and cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'RX Claims - Invalid fill_date' AS issue,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS')
-WHERE TRY_TO_DATE(fill_date) IS NULL
-  AND fill_date IS NOT NULL
-  AND CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+select
+    'RX Claims - Invalid fill_date' as issue,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_RX_CLAIMS')
+where try_to_date(fill_date) is null
+  and fill_date is not null
+  and cast(META:source_file.processed_at as date) >= current_date;
 ```
 
 **Review Criteria:**
@@ -1114,64 +1149,64 @@ Check for duplicate records:
 
 ```sql
 -- =================================================================
--- DUPLICATE DETECTION
+-- duplicate detection
 -- =================================================================
 
-SELECT 'Checking for Duplicates...' AS step;
+select 'Checking for Duplicates...' as step;
 
--- Enrollment duplicates
-SELECT
-    'Enrollment - Duplicate member_id + effective_date' AS issue,
-    COUNT(*) AS duplicate_count
-FROM (
-    SELECT member_id, effective_date, COUNT(*) AS cnt
-    FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-    WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-    GROUP BY member_id, effective_date
-    HAVING COUNT(*) > 1
+-- enrollment duplicates
+select
+    'Enrollment - Duplicate member_id + effective_date' as issue,
+    count(*) as duplicate_count
+from (
+    select member_id, effective_date, count(*) as cnt
+    from identifier($targetSchema || '.RAW_ENROLLMENT')
+    where cast(META:source_file.processed_at as date) >= current_date
+    group by member_id, effective_date
+    having count(*) > 1
 )
 
-UNION ALL
+union all
 
--- Provider duplicates
-SELECT
-    'Provider - Duplicate npi' AS issue,
-    COUNT(*) AS duplicate_count
-FROM (
-    SELECT npi, COUNT(*) AS cnt
-    FROM IDENTIFIER($targetSchema || '.RAW_PROVIDER')
-    WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-      AND npi IS NOT NULL
-    GROUP BY npi
-    HAVING COUNT(*) > 1
+-- provider duplicates
+select
+    'Provider - Duplicate npi' as issue,
+    count(*) as duplicate_count
+from (
+    select npi, count(*) as cnt
+    from identifier($targetSchema || '.RAW_PROVIDER')
+    where cast(META:source_file.processed_at as date) >= current_date
+      and npi is not null
+    group by npi
+    having count(*) > 1
 )
 
-UNION ALL
+union all
 
--- Medical claims duplicates
-SELECT
-    'Medical Claims - Duplicate claim_id' AS issue,
-    COUNT(*) AS duplicate_count
-FROM (
-    SELECT claim_id, COUNT(*) AS cnt
-    FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM')
-    WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-    GROUP BY claim_id
-    HAVING COUNT(*) > 1
+-- medical claims duplicates
+select
+    'Medical Claims - Duplicate claim_id' as issue,
+    count(*) as duplicate_count
+from (
+    select claim_id, count(*) as cnt
+    from identifier($targetSchema || '.RAW_MEDICAL_CLAIM')
+    where cast(META:source_file.processed_at as date) >= current_date
+    group by claim_id
+    having count(*) > 1
 )
 
-UNION ALL
+union all
 
--- RX claims duplicates
-SELECT
-    'RX Claims - Duplicate claim_id' AS issue,
-    COUNT(*) AS duplicate_count
-FROM (
-    SELECT claim_id, COUNT(*) AS cnt
-    FROM IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS')
-    WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
-    GROUP BY claim_id
-    HAVING COUNT(*) > 1
+-- rx claims duplicates
+select
+    'RX Claims - Duplicate claim_id' as issue,
+    count(*) as duplicate_count
+from (
+    select claim_id, count(*) as cnt
+    from identifier($targetSchema || '.RAW_RX_CLAIMS')
+    where cast(META:source_file.processed_at as date) >= current_date
+    group by claim_id
+    having count(*) > 1
 );
 ```
 
@@ -1186,44 +1221,44 @@ Validate data falls within expected ranges:
 
 ```sql
 -- =================================================================
--- DATA RANGE VALIDATION
+-- data range validation
 -- =================================================================
 
-SELECT 'Validating Data Ranges...' AS step;
+select 'Validating Data Ranges...' as step;
 
-SELECT
-    'Enrollment' AS dataset,
-    MIN(TRY_TO_DATE(effective_date)) AS earliest_effective,
-    MAX(TRY_TO_DATE(effective_date)) AS latest_effective,
-    MIN(TRY_TO_DATE(date_of_birth)) AS earliest_dob,
-    MAX(TRY_TO_DATE(date_of_birth)) AS latest_dob,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_ENROLLMENT')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Enrollment' as dataset,
+    min(try_to_date(effective_date)) as earliest_effective,
+    max(try_to_date(effective_date)) as latest_effective,
+    min(try_to_date(date_of_birth)) as earliest_dob,
+    max(try_to_date(date_of_birth)) as latest_dob,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_ENROLLMENT')
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'Medical Claims' AS dataset,
-    MIN(TRY_TO_DATE(service_date)) AS earliest_service,
-    MAX(TRY_TO_DATE(service_date)) AS latest_service,
-    NULL AS earliest_dob,
-    NULL AS latest_dob,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_MEDICAL_CLAIM')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE
+select
+    'Medical Claims' as dataset,
+    min(try_to_date(service_date)) as earliest_service,
+    max(try_to_date(service_date)) as latest_service,
+    null as earliest_dob,
+    null as latest_dob,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_MEDICAL_CLAIM')
+where cast(META:source_file.processed_at as date) >= current_date
 
-UNION ALL
+union all
 
-SELECT
-    'RX Claims' AS dataset,
-    MIN(TRY_TO_DATE(fill_date)) AS earliest_fill,
-    MAX(TRY_TO_DATE(fill_date)) AS latest_fill,
-    NULL AS earliest_dob,
-    NULL AS latest_dob,
-    COUNT(*) AS record_count
-FROM IDENTIFIER($targetSchema || '.RAW_RX_CLAIMS')
-WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
+select
+    'RX Claims' as dataset,
+    min(try_to_date(fill_date)) as earliest_fill,
+    max(try_to_date(fill_date)) as latest_fill,
+    null as earliest_dob,
+    null as latest_dob,
+    count(*) as record_count
+from identifier($targetSchema || '.RAW_RX_CLAIMS')
+where cast(META:source_file.processed_at as date) >= current_date;
 ```
 
 **Review Criteria:**
@@ -1237,53 +1272,53 @@ WHERE CAST(META:source_file.processed_at AS DATE) >= CURRENT_DATE;
 **Numeric Value as Epoch Seconds**
 
 ```sql
--- Problem: A numeric 0 becomes 1970-01-01
-SELECT TO_DATE(0);  -- Returns 1970-01-01
+-- problem: a numeric 0 becomes 1970-01-01
+select to_date(0);  -- returns 1970-01-01
 
--- Fix: Check for zero/null before converting
-SELECT CASE
-    WHEN numeric_date_col = 0 OR numeric_date_col IS NULL THEN NULL
-    ELSE TO_DATE(TO_CHAR(numeric_date_col), 'YYYYMMDD')
-END AS date_column
+-- fix: check for zero/null before converting
+select case
+    when numeric_date_col = 0 or numeric_date_col is null then null
+    else to_date(to_char(numeric_date_col), 'YYYYMMDD')
+end as date_column
 ```
 
 **Empty Strings or Invalid Values**
 
 ```sql
--- Problem
-SELECT TO_DATE('', 'YYYYMMDD');  -- Returns 1970-01-01 or error
+-- problem
+select to_date('', 'YYYYMMDD');  -- returns 1970-01-01 or error
 
--- Fix: Use TRY_TO_DATE (returns NULL on failure)
-SELECT TRY_TO_DATE(date_column, 'YYYYMMDD') AS date_column
+-- fix: use try_to_date (returns null on failure)
+select try_to_date(date_column, 'YYYYMMDD') as date_column
 ```
 
 **Double Conversion Issue**
 
 ```sql
--- Problem: Converting already-formatted dates
-TO_DATE(TO_VARCHAR(SERVICE_FROM_DATE), 'YYYYMMDD')
--- If already '2025-01-13', parsing with 'YYYYMMDD' fails
+-- problem: converting already-formatted dates
+to_date(to_varchar(SERVICE_FROM_DATE), 'YYYYMMDD')
+-- if already '2025-01-13', parsing with 'YYYYMMDD' fails
 
--- Fix: Match format to actual string format
-TRY_TO_DATE(SERVICE_FROM_DATE)  -- Auto-detect
+-- fix: match format to actual string format
+try_to_date(SERVICE_FROM_DATE)  -- auto-detect
 -- or
-TRY_TO_DATE(TO_VARCHAR(SERVICE_FROM_DATE), 'YYYY-MM-DD')
+try_to_date(to_varchar(SERVICE_FROM_DATE), 'YYYY-MM-DD')
 ```
 
 **Quick Diagnostic Query**
 
 ```sql
-SELECT
+select
     date_column,
-    TYPEOF(date_column) AS data_type,
-    TRY_TO_DATE(date_column) AS auto_parsed,
-    TRY_TO_DATE(TO_VARCHAR(date_column), 'YYYYMMDD') AS yyyymmdd_parsed
-FROM your_table
-WHERE TRY_TO_DATE(date_column) = '1970-01-01'
-   OR date_column IS NULL
-   OR date_column = 0
-   OR date_column = ''
-LIMIT 20;
+    typeof(date_column) as data_type,
+    try_to_date(date_column) as auto_parsed,
+    try_to_date(to_varchar(date_column), 'YYYYMMDD') as yyyymmdd_parsed
+from your_table
+where try_to_date(date_column) = '1970-01-01'
+   or date_column is null
+   or date_column = 0
+   or date_column = ''
+limit 20;
 ```
 
 ### 1B.6 File Processing Log Review
@@ -1292,33 +1327,33 @@ Check Affine processing log for errors:
 
 ```sql
 -- =================================================================
--- FILE PROCESSING LOG REVIEW
+-- file processing log review
 -- =================================================================
 
-SELECT 'Reviewing File Processing Log...' AS step;
+select 'Reviewing File Processing Log...' as step;
 
--- Summary of file processing status
-SELECT
+-- summary of file processing status
+select
     status,
-    COUNT(*) AS file_count,
-    MIN(created_time) AS first_file_time,
-    MAX(created_time) AS last_file_time
-FROM IDENTIFIER($fileLogRef)
-WHERE created_time >= DATEADD(day, -1, CURRENT_TIMESTAMP)
-GROUP BY status
-ORDER BY status;
+    count(*) as file_count,
+    min(created_time) as first_file_time,
+    max(created_time) as last_file_time
+from identifier($fileLogRef)
+where created_time >= dateadd(day, -1, current_timestamp)
+group by status
+order by status;
 
--- Failed files detail
-SELECT
-    name AS file_name,
+-- failed files detail
+select
+    name as file_name,
     status,
     status_desc,
     created_time,
     updated_time
-FROM IDENTIFIER($fileLogRef)
-WHERE status = 'FAILED'
-  AND created_time >= DATEADD(day, -1, CURRENT_TIMESTAMP)
-ORDER BY created_time DESC;
+from identifier($fileLogRef)
+where status = 'FAILED'
+  and created_time >= dateadd(day, -1, current_timestamp)
+order by created_time desc;
 ```
 
 **Review Criteria:**
@@ -1332,44 +1367,44 @@ Validate trailer record counts match detail records (for MAO files):
 
 ```sql
 -- =================================================================
--- MAO-004 TRAILER VALIDATION
+-- mao-004 trailer validation
 -- =================================================================
 
-WITH mao_004_detail AS (
-    SELECT
-        meta:source_file.name::STRING AS source_file,
-        TO_DATE(meta:source_file.processed_at::STRING) AS process_date,
-        MEDICARE_ADVANTAGE_CONTRACT_ID AS CONTRACT_ID,
-        COUNT(*) AS detail_claim_count
-    FROM IDENTIFIER($targetSchema || '.MAO_004_DETAIL')
-    GROUP BY 1, 2, 3
+with mao_004_detail as (
+    select
+        meta:source_file.name::string as source_file,
+        to_date(meta:source_file.processed_at::string) as process_date,
+        MEDICARE_ADVANTAGE_CONTRACT_ID as CONTRACT_ID,
+        count(*) as detail_claim_count
+    from identifier($targetSchema || '.MAO_004_DETAIL')
+    group by 1, 2, 3
 ),
-mao_004_trailer AS (
-    SELECT
-        meta:source_file.name::STRING AS source_file,
-        TO_DATE(meta:source_file.processed_at::STRING) AS process_date,
-        MEDICARE_ADVANTAGE_CONTRACT_ID AS CONTRACT_ID,
-        TOTAL_NUMBER_OF_RECORDS AS trailer_record_count
-    FROM IDENTIFIER($targetSchema || '.MAO_004_TRAILER')
+mao_004_trailer as (
+    select
+        meta:source_file.name::string as source_file,
+        to_date(meta:source_file.processed_at::string) as process_date,
+        MEDICARE_ADVANTAGE_CONTRACT_ID as CONTRACT_ID,
+        TOTAL_NUMBER_OF_RECORDS as trailer_record_count
+    from identifier($targetSchema || '.MAO_004_TRAILER')
 )
-SELECT
-    'MAO-004' AS file_type,
+select
+    'MAO-004' as file_type,
     d.source_file,
     d.contract_id,
     d.process_date,
     d.detail_claim_count,
     t.trailer_record_count,
-    CASE
-        WHEN d.detail_claim_count = TRY_TO_NUMBER(t.trailer_record_count)
-        THEN 'PASS'
-        ELSE 'FAIL'
-    END AS validation_status
-FROM mao_004_detail d
-INNER JOIN mao_004_trailer t
-    ON d.source_file = t.source_file
-    AND d.process_date = t.process_date
-    AND d.contract_id = t.contract_id
-WHERE d.process_date >= CURRENT_DATE;
+    case
+        when d.detail_claim_count = try_to_number(t.trailer_record_count)
+        then 'PASS'
+        else 'FAIL'
+    end as validation_status
+from mao_004_detail d
+inner join mao_004_trailer t
+    on d.source_file = t.source_file
+    and d.process_date = t.process_date
+    and d.contract_id = t.contract_id
+where d.process_date >= current_date;
 ```
 
 **Review Criteria:**
@@ -1396,17 +1431,17 @@ MMR + EDW_ENROLLMENT + X12-834 → BRONZE.ENROLLMENT → DIM_MEMBER_CANON + MEMB
 
 ```sql
 -- =================================================================
--- ENROLLMENT PIPELINE - LOAD BRONZE FROM MULTIPLE SOURCES
+-- enrollment pipeline - load bronze from multiple sources
 -- =================================================================
 
--- Load from Medicare Monthly Report (most current source)
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_MMR')();
+-- load from Medicare Monthly Report (most current source)
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_MMR')();
 
--- Load from Enterprise Data Warehouse
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_EDW_ENROLLMENT')();
+-- load from Enterprise Data Warehouse
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_EDW_ENROLLMENT')();
 
--- Load from X12-834 Enrollment Transactions
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_834')();
+-- load from X12-834 Enrollment Transactions
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_834')();
 ```
 
 **Result:** `$BRONZE_SCHEMA.ENROLLMENT` table populated with consolidated enrollment data
@@ -1415,13 +1450,13 @@ CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_ENROLLMENT_FROM_834')();
 
 ```sql
 -- =================================================================
--- PROFILE BRONZE ENROLLMENT
+-- profile bronze enrollment
 -- =================================================================
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'ENROLLMENT'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'ENROLLMENT', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'ENROLLMENT', null, 20
 );
 ```
 
@@ -1447,35 +1482,35 @@ MAO-004 + MAO-002 + MOR (STAGE) → BRONZE.mao_004_detail, BRONZE.mao_002_detail
 
 ```sql
 -- ============================================================================
--- CMS RETURNS PIPELINE - COMPLETE EXECUTION
+-- cms returns pipeline - complete execution
 -- ============================================================================
 
 -- -------------------------------------------------------
 -- MAO-004 PROCESSING (CMS Accepted/Rejected Claims)
 -- -------------------------------------------------------
--- Merges MAO-004 detail records from Stage to Bronze
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MAO_004_DETAIL')();
+-- merges MAO-004 detail records from Stage to Bronze
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MAO_004_DETAIL')();
 
--- Profile MAO-004 Detail
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- profile MAO-004 Detail
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'MAO_004_DETAIL'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'MAO_004_DETAIL', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'MAO_004_DETAIL', null, 20
 );
 
 -- -------------------------------------------------------
 -- MAO-002 PROCESSING (CMS Accepted/Rejected Diagnosis)
 -- -------------------------------------------------------
--- Merges MAO-002 detail records from Stage to Bronze
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MAO_002_DETAIL')();
+-- merges MAO-002 detail records from Stage to Bronze
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MAO_002_DETAIL')();
 
--- Profile MAO-002 Detail
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- profile MAO-002 Detail
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'MAO_002_DETAIL'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'MAO_002_DETAIL', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'MAO_002_DETAIL', null, 20
 );
 ```
 
@@ -1485,40 +1520,40 @@ Process MOR HCC views for different model versions and populations. Each view re
 
 ```sql
 -- ============================================================================
--- MOR PROCESSING - ALL HCC MODEL VERSIONS
+-- mor processing - all hcc model versions
 -- ============================================================================
 
 -- V24 Model - J Population (Non-PACE, Non-ESRD)
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
     $STAGE_SCHEMA || '.VW_MOR_DETAIL_HCC_V24_J_NON_PACE_NON_ESRD'
 );
 
 -- V24 Model - L Population (Non-PACE, ESRD)
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
     $STAGE_SCHEMA || '.VW_MOR_DETAIL_HCC_V24_L_NON_PACE_ESRD'
 );
 
 -- V28 Model - M Population (Non-PACE, Non-ESRD)
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
     $STAGE_SCHEMA || '.VW_MOR_DETAIL_HCC_V28_M_NON_PACE_NON_ESRD'
 );
 
 -- RxHCC Model - V6
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
     $STAGE_SCHEMA || '.VW_MOR_DETAIL_RX_V6'
 );
 
 -- RxHCC Model - V7
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
+call identifier($BRONZE_SCHEMA || '.SP_MERGE_MOR_HCC_VIEW')(
     $STAGE_SCHEMA || '.VW_MOR_DETAIL_RX_V7'
 );
 
--- Profile MOR
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- profile MOR
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'MOR'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'MOR', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'MOR', null, 20
 );
 ```
 
@@ -1575,21 +1610,21 @@ PROVIDER + NPPES_NPI (STAGE) → BRONZE.provider, BRONZE.ref_provider_master →
 
 ```sql
 -- ============================================================================
--- PROVIDER PIPELINE - COMPLETE EXECUTION
+-- provider pipeline - complete execution
 -- ============================================================================
 
--- STEP 1: Load Bronze Provider
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_PROVIDER')();
+-- step 1: load Bronze Provider
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_PROVIDER')();
 
--- STEP 2: Load Bronze Provider Master (NPPES)
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_REF_PROVIDER_MASTER')();
+-- step 2: load Bronze Provider Master (NPPES)
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_REF_PROVIDER_MASTER')();
 
--- STEP 3: Profile Bronze Provider
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- step 3: profile Bronze Provider
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'PROVIDER'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'PROVIDER', NULL, 50
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'PROVIDER', null, 50
 );
 ```
 
@@ -1619,33 +1654,33 @@ MEDICAL_CLAIMS + X12-837P + X12-837I (STAGE) → BRONZE.MEDICAL_CLAIMS (consolid
 
 ```sql
 -- ============================================================================
--- MEDICAL CLAIMS PIPELINE - COMPLETE EXECUTION
+-- medical claims pipeline - complete execution
 -- ============================================================================
 
--- STEP 1: Load Medical Claims from Internal Source
--- Loads claims from internal medical claims system
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS')();
+-- step 1: load Medical Claims from Internal Source
+-- loads claims from internal medical claims system
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS')();
 
--- STEP 2: Load X12-837P (Professional Claims)
--- Loads claims from X12-837 Professional claim transactions
--- Source: Physician, outpatient, and non-institutional services
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS_FROM_837')(
+-- step 2: load X12-837P (Professional Claims)
+-- loads claims from X12-837 Professional claim transactions
+-- source: physician, outpatient, and non-institutional services
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS_FROM_837')(
     $STAGE_SCHEMA || '.VW_X12_837P_MED_CLAIM'
 );
 
--- STEP 3: Load X12-837I (Institutional Claims)
--- Loads claims from X12-837 Institutional claim transactions
--- Source: Hospital, facility, and institutional services
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS_FROM_837')(
+-- step 3: load X12-837I (Institutional Claims)
+-- loads claims from X12-837 Institutional claim transactions
+-- source: hospital, facility, and institutional services
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_MEDICAL_CLAIMS_FROM_837')(
     $STAGE_SCHEMA || '.VW_X12_837I_MED_CLAIM'
 );
 
--- STEP 4: Profile Bronze Medical Claims
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- step 4: profile Bronze Medical Claims
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'MEDICAL_CLAIMS'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'MEDICAL_CLAIMS', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'MEDICAL_CLAIMS', null, 20
 );
 ```
 
@@ -1703,31 +1738,31 @@ RX_CLAIMS (STAGE) → BRONZE.rx_claims → SILVER.rx_claim
 
 ```sql
 -- ============================================================================
--- RX CLAIMS PIPELINE - COMPLETE EXECUTION
+-- rx claims pipeline - complete execution
 -- ============================================================================
 
--- STEP 1: Load Bronze RX Claims
-CALL IDENTIFIER($BRONZE_SCHEMA || '.SP_LOAD_RX_CLAIMS')();
+-- step 1: load Bronze RX Claims
+call identifier($BRONZE_SCHEMA || '.SP_LOAD_RX_CLAIMS')();
 
--- STEP 2: Profile Bronze RX Claims
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- step 2: profile Bronze RX Claims
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $BRONZE_SCHEMA, 'RX_CLAIMS'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $BRONZE_SCHEMA, 'RX_CLAIMS', NULL, 50
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $BRONZE_SCHEMA, 'RX_CLAIMS', null, 50
 );
 
--- STEP 3: Transform to Silver RX Claims
--- Enriches with NDC drug reference data
--- Standardizes pharmacy and prescriber information
-CALL IDENTIFIER($SILVER_SCHEMA || '.SP_LOAD_RX_CLAIM')();
+-- step 3: transform to Silver RX Claims
+-- enriches with NDC drug reference data
+-- standardizes pharmacy and prescriber information
+call identifier($SILVER_SCHEMA || '.SP_LOAD_RX_CLAIM')();
 
--- STEP 4: Profile Silver RX Claims
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
+-- step 4: profile Silver RX Claims
+call identifier($PROFILE_SCHEMA || '.SP_INITIALIZE_TABLE_PROFILING')(
     $SILVER_SCHEMA, 'RX_CLAIM'
 );
-CALL IDENTIFIER($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
-    $SILVER_SCHEMA, 'RX_CLAIM', NULL, 20
+call identifier($PROFILE_SCHEMA || '.SP_PROFILE_TABLE_COMPLETE')(
+    $SILVER_SCHEMA, 'RX_CLAIM', null, 20
 );
 ```
 
@@ -1759,29 +1794,29 @@ Complete execution order for all post-ingestion pipelines:
 
 ```sql
 -- =================================================================
--- VALIDATE ALL BRONZE TABLES POPULATED
+-- validate all bronze tables populated
 -- =================================================================
-SELECT 'ENROLLMENT' AS table_name, COUNT(*) AS row_count
-FROM IDENTIFIER($BRONZE_SCHEMA || '.ENROLLMENT')
-UNION ALL
-SELECT 'MAO_004_DETAIL', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.MAO_004_DETAIL')
-UNION ALL
-SELECT 'MAO_002_DETAIL', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.MAO_002_DETAIL')
-UNION ALL
-SELECT 'MOR', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.MOR')
-UNION ALL
-SELECT 'PROVIDER', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.PROVIDER')
-UNION ALL
-SELECT 'MEDICAL_CLAIMS', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.MEDICAL_CLAIMS')
-UNION ALL
-SELECT 'RX_CLAIMS', COUNT(*)
-FROM IDENTIFIER($BRONZE_SCHEMA || '.RX_CLAIMS')
-ORDER BY table_name;
+select 'ENROLLMENT' as table_name, count(*) as row_count
+from identifier($BRONZE_SCHEMA || '.ENROLLMENT')
+union all
+select 'MAO_004_DETAIL', count(*)
+from identifier($BRONZE_SCHEMA || '.MAO_004_DETAIL')
+union all
+select 'MAO_002_DETAIL', count(*)
+from identifier($BRONZE_SCHEMA || '.MAO_002_DETAIL')
+union all
+select 'MOR', count(*)
+from identifier($BRONZE_SCHEMA || '.MOR')
+union all
+select 'PROVIDER', count(*)
+from identifier($BRONZE_SCHEMA || '.PROVIDER')
+union all
+select 'MEDICAL_CLAIMS', count(*)
+from identifier($BRONZE_SCHEMA || '.MEDICAL_CLAIMS')
+union all
+select 'RX_CLAIMS', count(*)
+from identifier($BRONZE_SCHEMA || '.RX_CLAIMS')
+order by table_name;
 ```
 
 #### Step 2 Completion Checklist
@@ -1843,3 +1878,4 @@ ORDER BY table_name;
 |---------|------|--------|---------|
 | 1.0 | 2025 | Data Engineering | Initial solution-agnostic version |
 | 2.0 | 2025 | Data Engineering | Added session variable configuration |
+| 2.1 | 2025 | Data Engineering | Lowercase SQL syntax; added external stage setup |
